@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Station Météo IoT - HiveMQ</title>
+
+<script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+  body {
+    font-family: Arial, sans-serif;
+    background: #eef3f7;
+    margin: 0;
+    padding: 20px;
+    text-align: center;
+  }
+
+  h1 { margin-bottom: 10px; }
+
+  .status {
+    margin: 10px;
+    font-size: 18px;
+    font-weight: bold;
+  }
+
+  .online { color: green; }
+  .offline { color: red; }
+
+  .cards {
+    display: flex;
+    justify-content: center;
+    gap: 40px;
+    margin: 20px 0;
+    flex-wrap: wrap;
+  }
+
+  .card {
+    background: white;
+    width: 260px;
+    padding: 20px;
+    border-radius: 12px;
+    box-shadow: 0 3px 10px rgba(0,0,0,0.1);
+  }
+
+  .value {
+    font-size: 26px;
+    margin-top: 5px;
+    font-weight: bold;
+  }
+
+  .danger { color: red; }
+
+  canvas {
+    margin-top: 30px;
+    background: #fff;
+    padding: 15px;
+    border-radius: 12px;
+    box-shadow: 0 3px 10px rgba(0,0,0,0.1);
+  }
+</style>
+</head>
+
+<body>
+
+<!-- HEADER MÉTÉO -->
+<header style="
+  background: linear-gradient(135deg, #4ba3ff, #0078d7);
+  color: white;
+  padding: 25px;
+  border-radius: 10px;
+  margin-bottom: 20px;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+">
+  <h2 style="margin: 0; font-size: 28px; font-weight: 700;">🌤 Station Météo - IoT Dashboard</h2>
+  <div style="margin-top: 8px; font-size: 16px;">
+    <span id="location"></span>
+    <span id="date"></span>
+  </div>
+</header>
+
+<h1></h1>
+<div class="status" id="device-status">🟡 En attente...</div>
+
+<div class="cards">
+  <div class="card" id="temp-card">
+    <strong>Température</strong>
+    <div class="value" id="temp-value">-- °C</div>
+  </div>
+
+  <div class="card" id="hum-card">
+    <strong>Humidité</strong>
+    <div class="value" id="humidity-value">-- %</div>
+  </div>
+</div>
+
+<canvas id="chart" width="500" height="200"></canvas>
+
+<div id="last-update">Dernière mise à jour: --</div>
+
+<script>
+
+// --- Date automatique ---
+const dateEl = document.getElementById("date");
+const today = new Date().toLocaleString('fr-FR', {
+  weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
+});
+dateEl.textContent = today;
+
+// --- Connexion HiveMQ ---
+const options = {
+  username: "Raniajb",
+  password: "Raniajb1234"
+};
+
+const client = mqtt.connect(
+  'wss://f6461bf8e2ee493b88ad0fbf846a5b8d.s1.eu.hivemq.cloud:8884/mqtt',
+  options
+);
+
+// --- Status ---
+let timeout;
+function setStatus(online) {
+  const s = document.getElementById("device-status");
+  if (online) {
+    s.innerHTML = "🟢 ONLINE";
+    s.className = "status online";
+  } else {
+    s.innerHTML = "🔴 OFFLINE";
+    s.className = "status offline";
+  }
+}
+
+// --- Chart ---
+const ctx = document.getElementById('chart');
+const chart = new Chart(ctx, {
+  type: 'line',
+  data: {
+    labels: [],
+    datasets: [{
+      label: 'Température (°C)',
+      data: [],
+      borderWidth: 2
+    },{
+      label: 'Humidité (%)',
+      data: [],
+      borderWidth: 2
+    }]
+  },
+  options: {
+    responsive: true,
+    animation: false,
+    scales: {
+      y: { beginAtZero: true, max: 100 }
+    }
+  }
+});
+
+client.on('connect', () => {
+  console.log("Connecté !");
+  client.subscribe("iot/telemetry");
+  setStatus(true);
+});
+
+client.on('message', (topic, message) => {
+  const data = JSON.parse(message.toString());
+  const now = new Date().toLocaleTimeString();
+
+  clearTimeout(timeout);
+  setStatus(true);
+  timeout = setTimeout(() => setStatus(false), 3000);
+
+  // Update cards
+  document.getElementById("temp-value").innerText = data.temp + " °C";
+  document.getElementById("humidity-value").innerText = data.humidity + " %";
+  document.getElementById("last-update").innerText = "Dernière mise à jour: " + now;
+
+  // Alarm
+  document.getElementById("temp-card").classList.toggle("danger", data.temp > 40);
+  document.getElementById("hum-card").classList.toggle("danger", data.humidity > 90);
+
+  // Update chart
+  chart.data.labels.push(now);
+  chart.data.datasets[0].data.push(data.temp);
+  chart.data.datasets[1].data.push(data.humidity);
+
+  if (chart.data.labels.length > 20) {
+    chart.data.labels.shift();
+    chart.data.datasets[0].data.shift();
+    chart.data.datasets[1].data.shift();
+  }
+
+  chart.update();
+});
+
+</script>
+
+</body>
+</html>
